@@ -65,10 +65,29 @@
           errMsg = errJson.error.message;
         }
       } catch (_) {}
+
+      // If Google's error recommends a newer replacement model, auto-retry once with it!
+      const match = errMsg.match(/use\s+models\/([a-zA-Z0-9._-]+)/i);
+      const suggestedModel = match && match[1];
+      if (suggestedModel && suggestedModel !== modelName && !body._retriedSuggested) {
+        const retryUrl = buildGenerateUrl(apiKey, suggestedModel, false);
+        const retryRes = await fetch(retryUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body)
+        });
+        if (retryRes.ok) {
+          const retryData = await retryRes.json();
+          retryData._resolvedModel = suggestedModel;
+          return retryData;
+        }
+      }
       throw new Error(errMsg);
     }
 
-    return response.json();
+    const okData = await response.json();
+    okData._resolvedModel = modelName;
+    return okData;
   }
 
   const PLAN_RESPONSE_SCHEMA = {
@@ -438,7 +457,7 @@ Double-check your math: verify that \`groceryList\` package counts cover the sum
       parsed = JSON.parse(cleaned);
     }
 
-    return normalizeGeminiPlan(parsed, params, data.usageMetadata, model);
+    return normalizeGeminiPlan(parsed, params, data.usageMetadata, data._resolvedModel || model);
   }
 
   /**
@@ -460,6 +479,8 @@ Double-check your math: verify that \`groceryList\` package counts cover the sum
         if (!methods.includes('generateContent')) return false;
         if (!/^gemini-/i.test(name)) return false;
         if (/(image|tts|audio|live|transcribe|translate|embedding|robotics|computer-use)/i.test(name)) return false;
+        // Skip legacy models no longer open to new API users
+        if (/^gemini-(1\.|2\.0|2\.5-flash$)/i.test(name)) return false;
         return true;
       })
       .map((m) => ({
@@ -480,11 +501,14 @@ Double-check your math: verify that \`groceryList\` package counts cover the sum
     const trimmedKey = (apiKey || '').trim();
     if (!trimmedKey) throw new Error('Enter an API key first.');
     const model = modelName || 'gemini-3.5-flash-lite';
-    await postGenerateContent(trimmedKey, model, {
+    const data = await postGenerateContent(trimmedKey, model, {
       contents: [{ role: 'user', parts: [{ text: 'Reply with the single word OK.' }] }],
       generationConfig: { maxOutputTokens: 8 }
     });
-    return { provider: isVertexExpressKey(trimmedKey) ? 'Vertex AI Express' : 'Google AI Studio' };
+    return {
+      provider: isVertexExpressKey(trimmedKey) ? 'Vertex AI Express' : 'Google AI Studio',
+      resolvedModel: (data && data._resolvedModel) || model
+    };
   }
 
   global.DinnerPlannerGemini = {

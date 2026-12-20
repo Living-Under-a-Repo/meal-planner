@@ -891,6 +891,16 @@
         }
 
         const result = await global.DinnerPlannerGemini.testGeminiKey(apiKey, selectEl.value);
+        if (result && result.resolvedModel && result.resolvedModel !== selectEl.value) {
+          const exists = Array.from(selectEl.options).some((o) => o.value === result.resolvedModel);
+          if (!exists) {
+            const opt = document.createElement('option');
+            opt.value = result.resolvedModel;
+            opt.textContent = result.resolvedModel;
+            selectEl.prepend(opt);
+          }
+          selectEl.value = result.resolvedModel;
+        }
         persistGeminiKey();
         saveSettings();
         const provider = (result && result.provider) || 'Gemini';
