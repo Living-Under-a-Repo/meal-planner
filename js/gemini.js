@@ -11,7 +11,65 @@
 (function (global) {
   'use strict';
 
-  const GEMINI_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models';
+  const AI_STUDIO_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models';
+  const VERTEX_EXPRESS_ENDPOINT = 'https://aiplatform.googleapis.com/v1/publishers/google/models';
+  const VERTEX_EXPRESS_BETA_ENDPOINT = 'https://aiplatform.googleapis.com/v1beta1/publishers/google/models';
+
+  function isVertexExpressKey(apiKey) {
+    return /^AQ\./.test((apiKey || '').trim());
+  }
+
+  function buildGenerateUrl(apiKey, modelName, useBeta) {
+    const trimmedKey = (apiKey || '').trim();
+    const model = modelName || 'gemini-3.5-flash-lite';
+    if (isVertexExpressKey(trimmedKey)) {
+      const base = useBeta ? VERTEX_EXPRESS_BETA_ENDPOINT : VERTEX_EXPRESS_ENDPOINT;
+      return `${base}/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(trimmedKey)}`;
+    }
+    return `${AI_STUDIO_ENDPOINT}/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(trimmedKey)}`;
+  }
+
+  async function postGenerateContent(apiKey, modelName, body) {
+    const url = buildGenerateUrl(apiKey, modelName, false);
+    let response;
+    try {
+      response = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+    } catch (networkErr) {
+      if (isVertexExpressKey(apiKey)) {
+        throw new Error(
+          'Browser blocked direct request to Vertex AI (CORS). Vertex AI "AQ." keys may not allow direct browser calls—create a standard Google AI Studio key (starts with "AIza...") at aistudio.google.com/apikey for direct GitHub Pages use.'
+        );
+      }
+      throw networkErr;
+    }
+
+    // For Vertex Express preview models that only live on v1beta1, retry once on v1beta1 on 404
+    if (response.status === 404 && isVertexExpressKey(apiKey)) {
+      const betaUrl = buildGenerateUrl(apiKey, modelName, true);
+      response = await fetch(betaUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+    }
+
+    if (!response.ok) {
+      let errMsg = `Gemini API error (${response.status})`;
+      try {
+        const errJson = await response.json();
+        if (errJson && errJson.error && errJson.error.message) {
+          errMsg = errJson.error.message;
+        }
+      } catch (_) {}
+      throw new Error(errMsg);
+    }
+
+    return response.json();
+  }
 
   const PLAN_RESPONSE_SCHEMA = {
     type: 'OBJECT',
@@ -348,7 +406,6 @@ Double-check your math: verify that \`groceryList\` package counts cover the sum
     }
 
     const model = modelName || 'gemini-3.5-flash-lite';
-    const url = `${GEMINI_ENDPOINT}/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(trimmedKey)}`;
     const prompt = buildPrompt(params);
 
     const body = {
@@ -365,26 +422,7 @@ Double-check your math: verify that \`groceryList\` package counts cover the sum
       }
     };
 
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body)
-    });
-
-    if (!response.ok) {
-      let errMsg = `Gemini API error (${response.status})`;
-      try {
-        const errJson = await response.json();
-        if (errJson && errJson.error && errJson.error.message) {
-          errMsg = errJson.error.message;
-        }
-      } catch (_) {
-        // ignore JSON parse error
-      }
-      throw new Error(errMsg);
-    }
-
-    const data = await response.json();
+    const data = await postGenerateContent(trimmedKey, model, body);
     const candidate = data && data.candidates && data.candidates[0];
     const text = candidate && candidate.content && candidate.content.parts && candidate.content.parts[0] && candidate.content.parts[0].text;
     if (!text) {
@@ -405,11 +443,12 @@ Double-check your math: verify that \`groceryList\` package counts cover the sum
 
   /**
    * Fetch active generateContent Gemini models available to this API key.
+   * (Supported for AI Studio AIza... keys; Vertex Express AQ. keys use preset models.)
    */
   async function listAvailableModels(apiKey) {
     const trimmedKey = (apiKey || '').trim();
-    if (!trimmedKey) return [];
-    const url = `${GEMINI_ENDPOINT}?key=${encodeURIComponent(trimmedKey)}&pageSize=100`;
+    if (!trimmedKey || isVertexExpressKey(trimmedKey)) return [];
+    const url = `${AI_STUDIO_ENDPOINT}?key=${encodeURIComponent(trimmedKey)}&pageSize=100`;
     const response = await fetch(url);
     if (!response.ok) return [];
     const data = await response.json();
@@ -435,35 +474,23 @@ Double-check your math: verify that \`groceryList\` package counts cover the sum
   }
 
   /**
-   * Lightweight connectivity check for a user's Gemini API key.
+   * Lightweight connectivity check for a user's Gemini or Vertex AI Express key.
    */
   async function testGeminiKey(apiKey, modelName) {
     const trimmedKey = (apiKey || '').trim();
     if (!trimmedKey) throw new Error('Enter an API key first.');
     const model = modelName || 'gemini-3.5-flash-lite';
-    const url = `${GEMINI_ENDPOINT}/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(trimmedKey)}`;
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ role: 'user', parts: [{ text: 'Reply with the single word OK.' }] }],
-        generationConfig: { maxOutputTokens: 8 }
-      })
+    await postGenerateContent(trimmedKey, model, {
+      contents: [{ role: 'user', parts: [{ text: 'Reply with the single word OK.' }] }],
+      generationConfig: { maxOutputTokens: 8 }
     });
-    if (!response.ok) {
-      let msg = `HTTP ${response.status}`;
-      try {
-        const j = await response.json();
-        if (j && j.error && j.error.message) msg = j.error.message;
-      } catch (_) {}
-      throw new Error(msg);
-    }
-    return true;
+    return { provider: isVertexExpressKey(trimmedKey) ? 'Vertex AI Express' : 'Google AI Studio' };
   }
 
   global.DinnerPlannerGemini = {
     generateGeminiPlan,
     testGeminiKey,
-    listAvailableModels
+    listAvailableModels,
+    isVertexExpressKey
   };
 })(window);

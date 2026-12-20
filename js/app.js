@@ -890,10 +890,11 @@
           selectEl.value = preferred.id;
         }
 
-        await global.DinnerPlannerGemini.testGeminiKey(apiKey, selectEl.value);
+        const result = await global.DinnerPlannerGemini.testGeminiKey(apiKey, selectEl.value);
         persistGeminiKey();
         saveSettings();
-        status.textContent = `Key verified with ${selectEl.value}! Ready to generate.`;
+        const provider = (result && result.provider) || 'Gemini';
+        status.textContent = `Verified (${provider} • ${selectEl.value})! Ready to generate.`;
         status.className = 'key-status key-status--ok';
       } catch (err) {
         status.textContent = `Key error: ${err.message || err}`;
