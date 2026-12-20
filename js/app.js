@@ -7,7 +7,7 @@
 (function (global) {
   'use strict';
 
-  const STORAGE_SETTINGS_KEY = 'dinnercraft_settings_v1';
+  const STORAGE_SETTINGS_KEY = 'dinnercraft_settings_v2';
   const STORAGE_GEMINI_KEY = 'dinnercraft_gemini_api_key_v1';
 
   const state = {
@@ -64,9 +64,9 @@
 
   // ==================== SETTINGS & MACRO MATH ====================
   function readParams() {
-    const dailyProtein = Math.max(20, Number($('dailyProtein').value) || 160);
-    const dailyCarbs = Math.max(15, Number($('dailyCarbs').value) || 220);
-    const dailyFat = Math.max(10, Number($('dailyFat').value) || 65);
+    const dailyProtein = Math.max(20, Number($('dailyProtein').value) || 180);
+    const dailyCarbs = Math.max(15, Number($('dailyCarbs').value) || 140);
+    const dailyFat = Math.max(10, Number($('dailyFat').value) || 50);
     const dinnerSharePct = Math.max(25, Math.min(100, Number($('dinnerShareSlider').value) || 40));
     const share = dinnerSharePct / 100;
 
@@ -136,7 +136,7 @@
     $('dailyCaloriesBadge').textContent = `${p.dailyMacros.calories.toLocaleString()} kcal/day`;
     $('dinnerShareValue').textContent = `${p.dinnerSharePct}%`;
     $('dinnerTargetPreview').innerHTML =
-      `Target per dinner: <strong>${p.dinnerMacros.protein}g P</strong> &bull; ` +
+      `Dinner target (${p.dinnerSharePct}%): <strong>${p.dinnerMacros.protein}g P</strong> &bull; ` +
       `<strong>${p.dinnerMacros.carbs}g C</strong> &bull; ` +
       `<strong>${p.dinnerMacros.fat}g F</strong> &bull; ` +
       `<strong>${p.dinnerMacros.calories.toLocaleString()} kcal</strong>`;
@@ -244,13 +244,19 @@
     $('geminiConfigBox').classList.toggle('is-hidden', !isGemini);
 
     const badge = $('activeEngineBadge');
-    badge.textContent = isGemini ? 'Gemini AI Chef' : 'Built-in Heuristic';
+    badge.textContent = isGemini ? 'Gemini AI' : 'Built-in';
     badge.className = `engine-badge ${isGemini ? 'engine-badge--gemini' : 'engine-badge--heuristic'}`;
+
+    const drawerHint = $('advancedSummaryHint');
+    if (drawerHint) {
+      drawerHint.textContent = isGemini ? 'Gemini AI On' : 'Optional';
+      drawerHint.className = `advanced-summary-hint ${isGemini ? 'advanced-summary-hint--gemini' : ''}`;
+    }
 
     const genBtn = $('generateBtn');
     genBtn.classList.toggle('btn-primary--gemini', isGemini);
     genBtn.querySelector('.btn-label').textContent = isGemini
-      ? 'Generate with Gemini AI'
+      ? 'Build with Gemini AI'
       : 'Build Dinner Plan';
   }
 
@@ -265,7 +271,9 @@
     if (state.mode === 'gemini') {
       const apiKey = ($('geminiApiKey').value || '').trim();
       if (!apiKey) {
-        showAlert('Enter your Gemini API key in Section 4 to use Gemini AI Chef, or switch to Built-in Heuristic Mode.');
+        const drawer = $('advancedDrawer');
+        if (drawer) drawer.open = true;
+        showAlert('Enter your Gemini API key under "More Options & Gemini AI", or switch back to Built-in (Free).');
         return;
       }
 

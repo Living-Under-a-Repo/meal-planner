@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=20261220c" />
+  <link rel="stylesheet" href="styles.css?v=20261220d" />
 </head>
 <body>
   <header class="site-header">
@@ -47,62 +47,42 @@
     <!-- ==================== LEFT CONTROL PANEL ==================== -->
     <aside class="controls-panel no-print" aria-label="Meal Plan Settings">
       <form id="plannerForm" class="controls-form" novalidate>
-        <!-- Daily Macros -->
-        <section class="control-card">
+        <!-- Primary Simple Setup Card -->
+        <section class="control-card control-card--primary">
           <div class="control-card-head">
-            <h2>1. Daily Macro Targets</h2>
-            <span id="dailyCaloriesBadge" class="cal-pill">2,140 kcal/day</span>
+            <h2>Daily Targets &amp; Budget</h2>
+            <span id="dailyCaloriesBadge" class="cal-pill">1,730 kcal/day</span>
           </div>
 
           <div class="macro-inputs-grid">
             <label class="macro-field macro-field--protein">
-              <span class="field-label">Protein (g/day)</span>
-              <input type="number" id="dailyProtein" min="30" max="400" step="5" value="160" required />
+              <span class="field-label">Protein (g)</span>
+              <input type="number" id="dailyProtein" min="30" max="400" step="5" value="180" required />
             </label>
             <label class="macro-field macro-field--carbs">
-              <span class="field-label">Carbs (g/day)</span>
-              <input type="number" id="dailyCarbs" min="20" max="600" step="5" value="220" required />
+              <span class="field-label">Carbs (g)</span>
+              <input type="number" id="dailyCarbs" min="20" max="600" step="5" value="140" required />
             </label>
             <label class="macro-field macro-field--fat">
-              <span class="field-label">Fat (g/day)</span>
-              <input type="number" id="dailyFat" min="15" max="200" step="5" value="65" required />
+              <span class="field-label">Fat (g)</span>
+              <input type="number" id="dailyFat" min="15" max="200" step="5" value="50" required />
             </label>
           </div>
 
-          <div class="dinner-share-box">
-            <div class="dinner-share-head">
-              <label for="dinnerShareSlider" class="field-label">Dinner Share of Daily Macros</label>
-              <span id="dinnerShareValue" class="share-value">40%</span>
-            </div>
-            <input type="range" id="dinnerShareSlider" min="25" max="100" step="5" value="40" />
-            <div class="preset-chips" role="group" aria-label="Dinner share presets">
-              <button type="button" class="chip" data-share="35">35% Light</button>
-              <button type="button" class="chip is-active" data-share="40">40% Standard</button>
-              <button type="button" class="chip" data-share="50">50% Big Dinner</button>
-              <button type="button" class="chip" data-share="100">100% Dinner Only</button>
-            </div>
-            <div class="target-preview" id="dinnerTargetPreview">
-              Target per dinner: <strong>64g P</strong> &bull; <strong>88g C</strong> &bull; <strong>26g F</strong> &bull; <strong>842 kcal</strong>
-            </div>
-          </div>
-        </section>
-
-        <!-- Weekly Budget & Meal Count -->
-        <section class="control-card">
-          <div class="control-card-head">
-            <h2>2. Budget &amp; Dinners</h2>
+          <div class="target-preview target-preview--clean" id="dinnerTargetPreview">
+            Dinner target (40%): <strong>72g P</strong> &bull; <strong>56g C</strong> &bull; <strong>20g F</strong> &bull; <strong>692 kcal</strong>
           </div>
 
           <div class="budget-row">
             <label class="field-block">
-              <span class="field-label">Weekly Grocery Budget ($)</span>
+              <span class="field-label">Weekly Budget</span>
               <div class="currency-input">
                 <span class="currency-prefix">$</span>
                 <input type="number" id="weeklyBudget" min="15" max="500" step="5" value="65" required />
               </div>
             </label>
             <label class="field-block field-block--compact">
-              <span class="field-label">Servings / Dinner</span>
+              <span class="field-label">People / Servings</span>
               <select id="servingsSelect">
                 <option value="1" selected>1 person</option>
                 <option value="2">2 people</option>
@@ -112,15 +92,8 @@
             </label>
           </div>
 
-          <div class="preset-chips budget-presets" role="group" aria-label="Budget presets">
-            <button type="button" class="chip" data-budget="45">$45</button>
-            <button type="button" class="chip is-active" data-budget="65">$65</button>
-            <button type="button" class="chip" data-budget="90">$90</button>
-            <button type="button" class="chip" data-budget="120">$120</button>
-          </div>
-
           <div class="meal-count-block">
-            <span class="field-label">How Many Dinner Meals?</span>
+            <span class="field-label">Number of Dinners</span>
             <div class="meal-count-picker" id="mealCountPicker" role="radiogroup" aria-label="Number of dinners">
               <button type="button" class="count-btn" data-count="1">1</button>
               <button type="button" class="count-btn" data-count="2">2</button>
@@ -131,106 +104,123 @@
               <button type="button" class="count-btn" data-count="7">7</button>
             </div>
           </div>
-        </section>
 
-        <!-- Diet & Filters -->
-        <section class="control-card">
-          <div class="control-card-head">
-            <h2>3. Preferences &amp; Pantry</h2>
-          </div>
-
-          <label class="field-block">
-            <span class="field-label">Dietary Focus</span>
-            <select id="dietSelect">
-              <option value="none">No Restrictions (All Dinners)</option>
-              <option value="high-protein">High-Protein Focus</option>
-              <option value="vegetarian">Vegetarian</option>
-              <option value="vegan">Vegan / Plant-Based</option>
-              <option value="gluten-free">Gluten-Free</option>
-              <option value="dairy-free">Dairy-Free</option>
-            </select>
-          </label>
-
-          <label class="field-block">
-            <span class="field-label">Exclude Ingredients (comma-separated)</span>
-            <input type="text" id="excludeInput" placeholder="e.g., mushrooms, shrimp, feta" />
-          </label>
-
-          <label class="checkbox-row">
-            <input type="checkbox" id="includePantryToggle" />
-            <span>Count pantry staples (olive oil, soy sauce, honey, mustard) toward weekly budget</span>
-          </label>
-        </section>
-
-        <!-- Planner Engine: Built-in Heuristic vs Gemini AI -->
-        <section class="control-card control-card--engine">
-          <div class="control-card-head">
-            <h2>4. Planning Engine</h2>
-          </div>
-
-          <div class="segmented-tabs" role="tablist" aria-label="Planning engine">
-            <button type="button" class="seg-tab is-active" id="modeHeuristicBtn" data-mode="heuristic" role="tab" aria-selected="true">
-              Built-in Heuristic
+          <div class="form-cta-row">
+            <button type="submit" id="generateBtn" class="btn btn-primary btn-lg">
+              <span class="btn-label">Build Dinner Plan</span>
             </button>
-            <button type="button" class="seg-tab" id="modeGeminiBtn" data-mode="gemini" role="tab" aria-selected="false">
-              Gemini AI Chef
+            <button type="button" id="shuffleBtn" class="btn btn-secondary" title="Shuffle unlocked dinners">
+              Shuffle
             </button>
           </div>
+        </section>
 
-          <p id="heuristicModeHint" class="helper-text">
-            Instant offline optimizer across 30 dinner recipes. Scales portions to your macros and minimizes leftover packages automatically.
-          </p>
+        <!-- Collapsible More Options & Gemini AI Drawer -->
+        <details id="advancedDrawer" class="advanced-drawer">
+          <summary class="advanced-summary">
+            <span class="advanced-summary-title">More Options &amp; Gemini AI</span>
+            <span id="advancedSummaryHint" class="advanced-summary-hint">Optional</span>
+          </summary>
 
-          <div id="geminiConfigBox" class="gemini-config is-hidden">
-            <p class="helper-text">
-              Uses your own <strong>Gemini API budget</strong> to invent custom, heuristic ingredient-reusing dinners. Your key stays strictly in your browser—never committed to GitHub.
-            </p>
-
-            <label class="field-block">
-              <span class="field-label">Gemini API Key</span>
-              <div class="key-input-row">
-                <input type="password" id="geminiApiKey" placeholder="AIza... or AQ...." autocomplete="off" />
-                <button type="button" id="toggleKeyVisBtn" class="btn btn-ghost btn-xs" title="Show or hide key">Show</button>
+          <div class="advanced-body">
+            <!-- Planning Engine -->
+            <div class="advanced-section">
+              <span class="field-label">Planning Engine</span>
+              <div class="segmented-tabs" role="tablist" aria-label="Planning engine">
+                <button type="button" class="seg-tab is-active" id="modeHeuristicBtn" data-mode="heuristic" role="tab" aria-selected="true">
+                  Built-in (Free)
+                </button>
+                <button type="button" class="seg-tab" id="modeGeminiBtn" data-mode="gemini" role="tab" aria-selected="false">
+                  Gemini AI
+                </button>
               </div>
-            </label>
 
-            <div class="key-actions-row">
-              <label class="checkbox-row checkbox-row--compact">
-                <input type="checkbox" id="rememberKeyToggle" checked />
-                <span>Save in browser localStorage</span>
-              </label>
-              <div class="key-btn-group">
-                <button type="button" id="testKeyBtn" class="btn btn-ghost btn-xs">Test Key</button>
-                <button type="button" id="clearKeyBtn" class="btn btn-ghost btn-xs">Clear</button>
+              <p id="heuristicModeHint" class="helper-text">
+                Instant offline planner across 30 high-protein dinner recipes—automatically reuses ingredients across meals.
+              </p>
+
+              <div id="geminiConfigBox" class="gemini-config is-hidden">
+                <p class="helper-text">
+                  Uses your own Gemini API key (saved only in this browser) to invent custom dinners.
+                </p>
+
+                <label class="field-block">
+                  <span class="field-label">Gemini API Key</span>
+                  <div class="key-input-row">
+                    <input type="password" id="geminiApiKey" placeholder="AQ... or AIza..." autocomplete="off" />
+                    <button type="button" id="toggleKeyVisBtn" class="btn btn-ghost btn-xs" title="Show or hide key">Show</button>
+                  </div>
+                </label>
+
+                <div class="key-actions-row">
+                  <label class="checkbox-row checkbox-row--compact">
+                    <input type="checkbox" id="rememberKeyToggle" checked />
+                    <span>Remember on this device</span>
+                  </label>
+                  <div class="key-btn-group">
+                    <button type="button" id="testKeyBtn" class="btn btn-ghost btn-xs">Test Key</button>
+                    <button type="button" id="clearKeyBtn" class="btn btn-ghost btn-xs">Clear</button>
+                  </div>
+                </div>
+                <div id="keyStatusMsg" class="key-status" aria-live="polite"></div>
+
+                <label class="field-block">
+                  <span class="field-label">Gemini Model</span>
+                  <select id="geminiModelSelect">
+                    <option value="gemini-3.5-flash-lite" selected>gemini-3.5-flash-lite (Recommended)</option>
+                    <option value="gemini-3.5-flash">gemini-3.5-flash (Balanced)</option>
+                    <option value="gemini-3.1-pro-preview">gemini-3.1-pro-preview (Pro)</option>
+                  </select>
+                </label>
+
+                <label class="field-block">
+                  <span class="field-label">Cravings / Notes (optional)</span>
+                  <input type="text" id="geminiNotesInput" placeholder="e.g., sheet-pan meals, spicy, 25-min max" />
+                </label>
               </div>
             </div>
-            <div id="keyStatusMsg" class="key-status" aria-live="polite"></div>
 
-            <label class="field-block">
-              <span class="field-label">Gemini Model</span>
-              <select id="geminiModelSelect">
-                <option value="gemini-3.5-flash-lite" selected>gemini-3.5-flash-lite (Recommended • Fast &amp; Low Cost)</option>
-                <option value="gemini-3.5-flash">gemini-3.5-flash (Balanced)</option>
-                <option value="gemini-3.1-pro-preview">gemini-3.1-pro-preview (Highest Reasoning)</option>
-              </select>
-            </label>
+            <!-- Dinner Share of Daily Macros -->
+            <div class="advanced-section">
+              <div class="dinner-share-head">
+                <label for="dinnerShareSlider" class="field-label">Dinner Share of Daily Macros</label>
+                <span id="dinnerShareValue" class="share-value">40%</span>
+              </div>
+              <input type="range" id="dinnerShareSlider" min="25" max="100" step="5" value="40" />
+              <div class="preset-chips" role="group" aria-label="Dinner share presets">
+                <button type="button" class="chip" data-share="35">35%</button>
+                <button type="button" class="chip is-active" data-share="40">40% Default</button>
+                <button type="button" class="chip" data-share="50">50%</button>
+                <button type="button" class="chip" data-share="100">100% Dinner-Only</button>
+              </div>
+            </div>
 
-            <label class="field-block">
-              <span class="field-label">Cravings or Cooking Notes (optional)</span>
-              <input type="text" id="geminiNotesInput" placeholder="e.g., sheet-pan meals, spicy Thai, 25-min max" />
-            </label>
+            <!-- Diet & Exclusions -->
+            <div class="advanced-section">
+              <label class="field-block">
+                <span class="field-label">Dietary Filter</span>
+                <select id="dietSelect">
+                  <option value="none">No Restrictions</option>
+                  <option value="high-protein" selected>High-Protein Focus</option>
+                  <option value="vegetarian">Vegetarian</option>
+                  <option value="vegan">Vegan</option>
+                  <option value="gluten-free">Gluten-Free</option>
+                  <option value="dairy-free">Dairy-Free</option>
+                </select>
+              </label>
+
+              <label class="field-block">
+                <span class="field-label">Avoid Ingredients (optional)</span>
+                <input type="text" id="excludeInput" placeholder="e.g., mushrooms, shrimp, feta" />
+              </label>
+
+              <label class="checkbox-row">
+                <input type="checkbox" id="includePantryToggle" />
+                <span>Include pantry basics (oil, soy sauce, honey) in weekly budget</span>
+              </label>
+            </div>
           </div>
-        </section>
-
-        <!-- Primary Action Buttons -->
-        <div class="form-cta-group">
-          <button type="submit" id="generateBtn" class="btn btn-primary btn-lg">
-            <span class="btn-label">Build Dinner Plan</span>
-          </button>
-          <button type="button" id="shuffleBtn" class="btn btn-secondary">
-            Shuffle Unlocked Meals
-          </button>
-        </div>
+        </details>
       </form>
     </aside>
 
@@ -379,10 +369,10 @@
   </footer>
 
   <!-- Scripts loaded in order (works over both HTTPS GitHub Pages and local file://) -->
-  <script src="js/ingredients.js?v=20261220c"></script>
-  <script src="js/recipes.js?v=20261220c"></script>
-  <script src="js/planner.js?v=20261220c"></script>
-  <script src="js/gemini.js?v=20261220c"></script>
-  <script src="js/app.js?v=20261220c"></script>
+  <script src="js/ingredients.js?v=20261220d"></script>
+  <script src="js/recipes.js?v=20261220d"></script>
+  <script src="js/planner.js?v=20261220d"></script>
+  <script src="js/gemini.js?v=20261220d"></script>
+  <script src="js/app.js?v=20261220d"></script>
 </body>
 </html>

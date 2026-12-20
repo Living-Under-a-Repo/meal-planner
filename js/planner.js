@@ -91,9 +91,9 @@
   function fitRecipeToMacros(recipe, targetMacros, servings) {
     const multipliers = { protein: 1.0, carb: 1.0, fat: 1.0, veg: 1.0, flavor: 1.0 };
     const bounds = {
-      protein: [0.55, 1.95],
-      carb: [0.45, 2.0],
-      fat: [0.35, 2.1]
+      protein: [0.55, 2.15],
+      carb: [0.35, 2.0],
+      fat: [0.25, 2.1]
     };
 
     const evalMacros = (m) => {
