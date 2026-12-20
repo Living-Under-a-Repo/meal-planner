@@ -15,79 +15,104 @@
   const VERTEX_EXPRESS_ENDPOINT = 'https://aiplatform.googleapis.com/v1/publishers/google/models';
   const VERTEX_EXPRESS_BETA_ENDPOINT = 'https://aiplatform.googleapis.com/v1beta1/publishers/google/models';
 
-  function isVertexExpressKey(apiKey) {
-    return /^AQ\./.test((apiKey || '').trim());
+  function cleanKey(apiKey) {
+    return String(apiKey || '').replace(/\s+/g, '');
   }
 
-  function buildGenerateUrl(apiKey, modelName, useBeta) {
-    const trimmedKey = (apiKey || '').trim();
+  function isVertexExpressKey(apiKey) {
+    return /^AQ\./.test(cleanKey(apiKey));
+  }
+
+  function buildAiStudioUrl(apiKey, modelName) {
     const model = modelName || 'gemini-3.5-flash-lite';
-    if (isVertexExpressKey(trimmedKey)) {
-      const base = useBeta ? VERTEX_EXPRESS_BETA_ENDPOINT : VERTEX_EXPRESS_ENDPOINT;
-      return `${base}/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(trimmedKey)}`;
+    return `${AI_STUDIO_ENDPOINT}/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(cleanKey(apiKey))}`;
+  }
+
+  function buildVertexUrl(apiKey, modelName, useBeta) {
+    const model = modelName || 'gemini-3.5-flash-lite';
+    const base = useBeta ? VERTEX_EXPRESS_BETA_ENDPOINT : VERTEX_EXPRESS_ENDPOINT;
+    return `${base}/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(cleanKey(apiKey))}`;
+  }
+
+  async function postToEndpoint(url, body, modelName, extraHeaders) {
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: Object.assign({ 'Content-Type': 'application/json' }, extraHeaders || {}),
+      body: JSON.stringify(body)
+    });
+    if (response.ok) {
+      const okData = await response.json();
+      okData._resolvedModel = modelName;
+      return { ok: true, status: response.status, data: okData };
     }
-    return `${AI_STUDIO_ENDPOINT}/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(trimmedKey)}`;
+    let errMsg = `Gemini API error (${response.status})`;
+    try {
+      const errJson = await response.json();
+      if (errJson && errJson.error && errJson.error.message) {
+        errMsg = errJson.error.message;
+      }
+    } catch (_) {}
+    return { ok: false, status: response.status, errMsg };
   }
 
   async function postGenerateContent(apiKey, modelName, body) {
-    const url = buildGenerateUrl(apiKey, modelName, false);
-    let response;
-    try {
-      response = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body)
-      });
-    } catch (networkErr) {
-      if (isVertexExpressKey(apiKey)) {
-        throw new Error(
-          'Browser blocked direct request to Vertex AI (CORS). Vertex AI "AQ." keys may not allow direct browser calls—create a standard Google AI Studio key (starts with "AIza...") at aistudio.google.com/apikey for direct GitHub Pages use.'
-        );
+    const key = cleanKey(apiKey);
+    const model = modelName || 'gemini-3.5-flash-lite';
+
+    // 1. Always try Google AI Studio (generativelanguage.googleapis.com) first —
+    //    both legacy AIza... keys AND newer AI Studio AQ. authorization keys work here
+    //    without requiring Vertex AI / Google Cloud billing.
+    let res = await postToEndpoint(buildAiStudioUrl(key, model), body, model);
+    if (!res.ok && isVertexExpressKey(key) && /API key not valid|API_KEY_INVALID|UNAUTHENTICATED/i.test(res.errMsg)) {
+      // Some AQ. AI Studio auth keys expect x-goog-api-key header instead of ?key= query param
+      const headerUrl = `${AI_STUDIO_ENDPOINT}/${encodeURIComponent(model)}:generateContent`;
+      const hRes = await postToEndpoint(headerUrl, body, model, { 'x-goog-api-key': key });
+      if (hRes.ok) {
+        hRes.data._provider = 'Google AI Studio';
+        return hRes.data;
       }
-      throw networkErr;
+      if (!/API key not valid|API_KEY_INVALID/i.test(hRes.errMsg)) {
+        res = hRes;
+      }
+    }
+    if (res.ok) {
+      res.data._provider = 'Google AI Studio';
+      return res.data;
     }
 
-    // For Vertex Express preview models that only live on v1beta1, retry once on v1beta1 on 404
-    if (response.status === 404 && isVertexExpressKey(apiKey)) {
-      const betaUrl = buildGenerateUrl(apiKey, modelName, true);
-      response = await fetch(betaUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body)
-      });
+    // If AI Studio recommends a newer replacement model, auto-retry once with it
+    const suggestedMatch = res.errMsg.match(/use\s+models\/([a-zA-Z0-9._-]+)/i);
+    if (suggestedMatch && suggestedMatch[1] && suggestedMatch[1] !== model) {
+      const suggestedModel = suggestedMatch[1];
+      const retry = await postToEndpoint(buildAiStudioUrl(key, suggestedModel), body, suggestedModel);
+      if (retry.ok) {
+        retry.data._provider = 'Google AI Studio';
+        return retry.data;
+      }
+      res = retry;
     }
 
-    if (!response.ok) {
-      let errMsg = `Gemini API error (${response.status})`;
+    // 2. If it's an AQ. key AND AI Studio explicitly rejected the key itself,
+    //    fall back to Vertex AI Express Mode (aiplatform.googleapis.com).
+    const keyRejected = /API key not valid|API_KEY_INVALID|UNAUTHENTICATED|ACCESS_TOKEN_TYPE_UNSUPPORTED/i.test(res.errMsg);
+    if (isVertexExpressKey(key) && keyRejected) {
+      let vRes;
       try {
-        const errJson = await response.json();
-        if (errJson && errJson.error && errJson.error.message) {
-          errMsg = errJson.error.message;
+        vRes = await postToEndpoint(buildVertexUrl(key, model, false), body, model);
+        if (!vRes.ok && vRes.status === 404) {
+          vRes = await postToEndpoint(buildVertexUrl(key, model, true), body, model);
         }
-      } catch (_) {}
-
-      // If Google's error recommends a newer replacement model, auto-retry once with it!
-      const match = errMsg.match(/use\s+models\/([a-zA-Z0-9._-]+)/i);
-      const suggestedModel = match && match[1];
-      if (suggestedModel && suggestedModel !== modelName && !body._retriedSuggested) {
-        const retryUrl = buildGenerateUrl(apiKey, suggestedModel, false);
-        const retryRes = await fetch(retryUrl, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(body)
-        });
-        if (retryRes.ok) {
-          const retryData = await retryRes.json();
-          retryData._resolvedModel = suggestedModel;
-          return retryData;
-        }
+      } catch (_) {
+        throw new Error(res.errMsg);
       }
-      throw new Error(errMsg);
+      if (vRes.ok) {
+        vRes.data._provider = 'Vertex AI Express';
+        return vRes.data;
+      }
+      throw new Error(vRes.errMsg);
     }
 
-    const okData = await response.json();
-    okData._resolvedModel = modelName;
-    return okData;
+    throw new Error(res.errMsg);
   }
 
   const PLAN_RESPONSE_SCHEMA = {
@@ -465,10 +490,15 @@ Double-check your math: verify that \`groceryList\` package counts cover the sum
    * (Supported for AI Studio AIza... keys; Vertex Express AQ. keys use preset models.)
    */
   async function listAvailableModels(apiKey) {
-    const trimmedKey = (apiKey || '').trim();
-    if (!trimmedKey || isVertexExpressKey(trimmedKey)) return [];
+    const trimmedKey = cleanKey(apiKey);
+    if (!trimmedKey) return [];
     const url = `${AI_STUDIO_ENDPOINT}?key=${encodeURIComponent(trimmedKey)}&pageSize=100`;
-    const response = await fetch(url);
+    let response;
+    try {
+      response = await fetch(url);
+    } catch (_) {
+      return [];
+    }
     if (!response.ok) return [];
     const data = await response.json();
     const models = Array.isArray(data && data.models) ? data.models : [];
@@ -498,7 +528,7 @@ Double-check your math: verify that \`groceryList\` package counts cover the sum
    * Lightweight connectivity check for a user's Gemini or Vertex AI Express key.
    */
   async function testGeminiKey(apiKey, modelName) {
-    const trimmedKey = (apiKey || '').trim();
+    const trimmedKey = cleanKey(apiKey);
     if (!trimmedKey) throw new Error('Enter an API key first.');
     const model = modelName || 'gemini-3.5-flash-lite';
     const data = await postGenerateContent(trimmedKey, model, {
@@ -506,7 +536,7 @@ Double-check your math: verify that \`groceryList\` package counts cover the sum
       generationConfig: { maxOutputTokens: 8 }
     });
     return {
-      provider: isVertexExpressKey(trimmedKey) ? 'Vertex AI Express' : 'Google AI Studio',
+      provider: (data && data._provider) || 'Google AI Studio',
       resolvedModel: (data && data._resolvedModel) || model
     };
   }
