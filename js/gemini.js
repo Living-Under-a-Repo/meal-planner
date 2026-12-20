@@ -1,0 +1,437 @@
+/**
+ * Gemini API AI Chef Engine (BYOK - Bring Your Own Key).
+ * Calls Google's Gemini REST API directly from the browser using the user's
+ * own Gemini API key (stored only in localStorage or sessionStorage, NEVER
+ * committed to the repository).
+ *
+ * Uses structured JSON output (`responseMimeType: "application/json"`) so
+ * generated dinner plans seamlessly integrate with the app's macro bars,
+ * ingredient-reuse badges, cooking instructions, and interactive grocery list.
+ */
+(function (global) {
+  'use strict';
+
+  const GEMINI_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models';
+
+  const PLAN_RESPONSE_SCHEMA = {
+    type: 'OBJECT',
+    properties: {
+      strategyNote: {
+        type: 'STRING',
+        description: 'Brief 1-2 sentence explanation of how ingredients were reused across dinners to stay within budget.'
+      },
+      meals: {
+        type: 'ARRAY',
+        items: {
+          type: 'OBJECT',
+          properties: {
+            id: { type: 'STRING' },
+            name: { type: 'STRING' },
+            cuisine: { type: 'STRING' },
+            prepMinutes: { type: 'INTEGER' },
+            cookMinutes: { type: 'INTEGER' },
+            description: { type: 'STRING' },
+            tags: { type: 'ARRAY', items: { type: 'STRING' } },
+            pantrySeasonings: { type: 'ARRAY', items: { type: 'STRING' } },
+            macrosPerServing: {
+              type: 'OBJECT',
+              properties: {
+                protein: { type: 'NUMBER' },
+                carbs: { type: 'NUMBER' },
+                fat: { type: 'NUMBER' },
+                calories: { type: 'NUMBER' }
+              },
+              required: ['protein', 'carbs', 'fat', 'calories']
+            },
+            ingredients: {
+              type: 'ARRAY',
+              items: {
+                type: 'OBJECT',
+                properties: {
+                  groceryItemId: { type: 'STRING', description: 'Exact id matching an item in groceryList' },
+                  name: { type: 'STRING' },
+                  quantityLabel: { type: 'STRING', description: 'Total amount used in this dinner (for all servings), e.g. 12 oz (340g)' },
+                  prep: { type: 'STRING' }
+                },
+                required: ['groceryItemId', 'name', 'quantityLabel']
+              }
+            },
+            instructions: {
+              type: 'ARRAY',
+              items: { type: 'STRING' },
+              description: 'Clear 4 to 6 step cooking instructions with temperatures and cook times.'
+            }
+          },
+          required: ['id', 'name', 'cuisine', 'prepMinutes', 'cookMinutes', 'description', 'macrosPerServing', 'ingredients', 'instructions']
+        }
+      },
+      groceryList: {
+        type: 'ARRAY',
+        items: {
+          type: 'OBJECT',
+          properties: {
+            id: { type: 'STRING', description: 'Unique snake_case id referenced by meals[].ingredients[].groceryItemId' },
+            name: { type: 'STRING' },
+            aisle: {
+              type: 'STRING',
+              enum: [
+                'Meat & Seafood',
+                'Produce & Plant Protein',
+                'Produce',
+                'Dairy & Refrigerated',
+                'Pantry & Grains',
+                'Oils, Sauces & Pantry'
+              ]
+            },
+            packagesNeeded: { type: 'INTEGER' },
+            packageLabel: { type: 'STRING', description: 'Realistic store package, e.g. 2 lb pack, 1 lb bag, 15 oz can' },
+            packagePrice: { type: 'NUMBER', description: 'Realistic US grocery store price in USD for 1 package' },
+            usedDisplay: { type: 'STRING', description: 'Total amount used across all dinners, e.g. 1.75 lb (790g)' },
+            utilizationPct: { type: 'INTEGER', description: 'Estimated percent of bought package(s) used across the dinners (10-100)' },
+            isPantryStaple: { type: 'BOOLEAN' },
+            perishable: { type: 'BOOLEAN' },
+            isolatedPackagesIfUnshared: {
+              type: 'INTEGER',
+              description: 'How many packages you would have had to buy if each meal were shopped separately'
+            }
+          },
+          required: ['id', 'name', 'aisle', 'packagesNeeded', 'packageLabel', 'packagePrice', 'usedDisplay', 'utilizationPct', 'isPantryStaple', 'perishable']
+        }
+      }
+    },
+    required: ['strategyNote', 'meals', 'groceryList']
+  };
+
+  function buildPrompt(params) {
+    const {
+      dailyMacros,
+      dinnerMacros,
+      dinnerSharePct,
+      weeklyBudget,
+      mealCount,
+      servings,
+      diet,
+      excludedText,
+      includePantryInBudget,
+      lockedMeals = [],
+      customPreferences = ''
+    } = params;
+
+    const lockedSection = lockedMeals.length > 0
+      ? `\nLOCKED DINNERS TO KEEP (include these exact meals as the first ${lockedMeals.length} meals and REUSE their leftover package ingredients in the remaining ${Math.max(0, mealCount - lockedMeals.length)} new dinners!):\n` +
+        lockedMeals.map((m, i) => `${i + 1}. ${m.name} (ingredients: ${m.ingredients.map((x) => `${x.name} ${x.quantityLabel}`).join(', ')})`).join('\n')
+      : '';
+
+    const dietLine = diet && diet !== 'none' ? `Dietary requirement: STRICTLY ${diet}.` : 'Dietary requirement: No restrictions.';
+    const excludedLine = excludedText ? `Excluded / disliked ingredients (DO NOT USE): ${excludedText}.` : '';
+    const customLine = customPreferences ? `Additional user notes/cravings: ${customPreferences}.` : '';
+    const pantryLine = includePantryInBudget
+      ? 'Include pantry staples (olive oil, soy sauce, honey, spices) in the total budget calculation.'
+      : 'Mark common pantry staples (olive oil, soy sauce, honey, mustard, peanut butter, basic spices) with isPantryStaple: true so they are listed separately and excluded from the weekly shopping budget total.';
+
+    return `You are an expert culinary nutritionist and budget grocery optimizer.
+Create a ${mealCount}-dinner weekly meal plan (${servings} serving${servings > 1 ? 's' : ''} per dinner).
+
+STRICT REQUIREMENTS:
+1. DINNERS ONLY — absolutely NO breakfast foods (no eggs/oats/pancakes/smoothies) and NO basic lunch sandwiches/salads. Every meal must be a real, satisfying cooked dinner.
+2. MACRO TARGETS PER DINNER SERVING (derived from ${dinnerSharePct}% of daily ${dailyMacros.protein}g P / ${dailyMacros.carbs}g C / ${dailyMacros.fat}g F):
+   - Protein: ~${dinnerMacros.protein}g (aim within ±6g)
+   - Carbs: ~${dinnerMacros.carbs}g (aim within ±8g)
+   - Fat: ~${dinnerMacros.fat}g (aim within ±5g)
+   - Calories: ~${dinnerMacros.calories} kcal (ensure calories ≈ 4*protein + 4*carbs + 9*fat)
+3. WEEKLY GROCERY BUDGET: Target total grocery bill <= $${weeklyBudget.toFixed(2)} USD using realistic US supermarket package sizes and prices. ${pantryLine}
+4. AGGRESSIVE INGREDIENT REUSE (CRITICAL):
+   - Plan meals around shared core proteins, vegetables, cheeses/sauces, and carbs so extra ingredients from Dinner 1 get finished in Dinners 2..${mealCount} (e.g., buy one 2 lb pack of chicken breast and use it across 2–3 distinct cuisines, buy one 1 lb bag of broccoli or 5 oz clamshell of spinach and finish it across multiple dinners, share bell peppers, onions, broth, tortillas, rice, etc.).
+   - Every meal's ingredient MUST reference a valid \`groceryItemId\` from \`groceryList\`.
+   - Keep meals distinct in flavor and cuisine so the week feels exciting, not repetitive!
+5. COOKING INSTRUCTIONS: Every dinner MUST include clear, practical, 4–6 step cooking instructions with exact temperatures, times, and technique.
+6. ${dietLine}
+${excludedLine}
+${customLine}
+${lockedSection}
+
+Double-check your math: verify that \`groceryList\` package counts cover the sum of all meals' ingredient quantities for ${servings} serving(s) per meal, and that \`macrosPerServing\` accurately reflects the ingredients per single serving.`;
+  }
+
+  /**
+   * Normalize Gemini's JSON output into the exact same plan object shape
+   * produced by DinnerPlannerEngine.evaluatePlan so the UI renders seamlessly.
+   */
+  function normalizeGeminiPlan(raw, params, usageMetadata, modelName) {
+    const { weeklyBudget, servings, includePantryInBudget } = params;
+    const aisleOrder = (global.DinnerPlannerEngine && global.DinnerPlannerEngine.AISLE_ORDER) || [];
+
+    const rawMeals = Array.isArray(raw.meals) ? raw.meals : [];
+    const rawGroceries = Array.isArray(raw.groceryList) ? raw.groceryList : [];
+
+    // Build lookup for grocery items and cross-reference which meals use each item
+    const usageMap = new Map();
+    for (const g of rawGroceries) {
+      const id = String(g.id || g.name || Math.random()).trim();
+      usageMap.set(id, {
+        raw: g,
+        id,
+        mealIndices: [],
+        mealNames: []
+      });
+    }
+
+    rawMeals.forEach((meal, idx) => {
+      const ings = Array.isArray(meal.ingredients) ? meal.ingredients : [];
+      for (const item of ings) {
+        const gid = item.groceryItemId || item.id || '';
+        let entry = usageMap.get(gid);
+        if (!entry) {
+          // Fallback match by lowercase name
+          const lower = (item.name || '').toLowerCase();
+          for (const candidate of usageMap.values()) {
+            if ((candidate.raw.name || '').toLowerCase() === lower) {
+              entry = candidate;
+              item.groceryItemId = candidate.id;
+              break;
+            }
+          }
+        }
+        if (entry && !entry.mealIndices.includes(idx)) {
+          entry.mealIndices.push(idx);
+          entry.mealNames.push(meal.name);
+        }
+      }
+    });
+
+    let totalGroceryCost = 0;
+    let isolatedCost = 0;
+    let totalPantryExcludedCost = 0;
+    let sharedIngredientCount = 0;
+    let utilSum = 0;
+    let utilCount = 0;
+    let perishableUtilSum = 0;
+    let perishableCount = 0;
+
+    const groceryList = [];
+    for (const entry of usageMap.values()) {
+      const g = entry.raw;
+      const packagesNeeded = Math.max(1, Math.round(Number(g.packagesNeeded) || 1));
+      const packagePrice = Math.max(0.25, Math.round((Number(g.packagePrice) || 2.5) * 100) / 100);
+      const lineCost = Math.round(packagesNeeded * packagePrice * 100) / 100;
+      const utilizationPct = Math.max(10, Math.min(100, Math.round(Number(g.utilizationPct) || 75)));
+      const mealCount = entry.mealIndices.length;
+      const isShared = mealCount > 1;
+      const isPantryStaple = Boolean(g.isPantryStaple);
+      const perishable = Boolean(g.perishable);
+      const isExcludedByPantry = isPantryStaple && !includePantryInBudget;
+
+      if (isShared) sharedIngredientCount++;
+      if (!isPantryStaple) {
+        utilSum += utilizationPct;
+        utilCount++;
+      }
+      if (perishable) {
+        perishableUtilSum += utilizationPct;
+        perishableCount++;
+      }
+
+      if (isExcludedByPantry) {
+        totalPantryExcludedCost += lineCost;
+      } else {
+        totalGroceryCost += lineCost;
+        const isoPkgs = Math.max(packagesNeeded, Number(g.isolatedPackagesIfUnshared) || (isShared ? mealCount : packagesNeeded));
+        isolatedCost += isoPkgs * packagePrice;
+      }
+
+      groceryList.push({
+        id: entry.id,
+        name: g.name || entry.id,
+        aisle: g.aisle || 'Pantry & Grains',
+        packagesNeeded,
+        packageLabel: g.packageLabel || '1 pack',
+        packagePrice,
+        lineCost,
+        usedDisplay: g.usedDisplay || `${packagesNeeded} × ${g.packageLabel || 'pack'}`,
+        utilizationPct,
+        mealIndices: entry.mealIndices,
+        mealNames: entry.mealNames,
+        mealCount,
+        isShared,
+        perishable,
+        isPantryStaple,
+        defaultChecked: isExcludedByPantry
+      });
+    }
+
+    groceryList.sort((a, b) => {
+      const ai = aisleOrder.indexOf(a.aisle);
+      const bi = aisleOrder.indexOf(b.aisle);
+      if (ai !== bi) return (ai === -1 ? 99 : ai) - (bi === -1 ? 99 : bi);
+      if (a.isShared !== b.isShared) return a.isShared ? -1 : 1;
+      return a.name.localeCompare(b.name);
+    });
+
+    const sharedIds = new Set(groceryList.filter((g) => g.isShared).map((g) => g.id));
+    totalGroceryCost = Math.round(totalGroceryCost * 100) / 100;
+    const reuseSavings = Math.max(0, Math.round((isolatedCost - totalGroceryCost) * 100) / 100);
+    const n = Math.max(1, rawMeals.length);
+
+    const meals = rawMeals.map((m, idx) => {
+      const ings = (m.ingredients || []).map((item) => ({
+        id: item.groceryItemId || item.id || `ing_${idx}`,
+        name: item.name,
+        prep: item.prep || '',
+        quantityLabel: item.quantityLabel || ''
+      }));
+      const sharedInMeal = ings.filter((i) => sharedIds.has(i.id)).map((i) => i.id);
+      const p = Math.round(Number(m.macrosPerServing && m.macrosPerServing.protein) || 0);
+      const c = Math.round(Number(m.macrosPerServing && m.macrosPerServing.carbs) || 0);
+      const f = Math.round(Number(m.macrosPerServing && m.macrosPerServing.fat) || 0);
+      const cal = Math.round(Number(m.macrosPerServing && m.macrosPerServing.calories) || (p * 4 + c * 4 + f * 9));
+
+      return {
+        recipeId: m.id || `gemini_meal_${idx + 1}`,
+        name: m.name || `Dinner ${idx + 1}`,
+        cuisine: m.cuisine || 'Chef Special',
+        prepMinutes: Math.max(5, Math.round(Number(m.prepMinutes) || 10)),
+        cookMinutes: Math.max(5, Math.round(Number(m.cookMinutes) || 20)),
+        description: m.description || '',
+        tags: Array.isArray(m.tags) ? m.tags : [],
+        pantrySeasonings: Array.isArray(m.pantrySeasonings) ? m.pantrySeasonings : [],
+        instructions: Array.isArray(m.instructions) ? m.instructions : [],
+        servings,
+        macrosPerServing: { protein: p, carbs: c, fat: f, calories: cal },
+        proratedCost: Math.round((totalGroceryCost / n) * 100) / 100,
+        ingredients: ings,
+        sharedIngredientIds: sharedInMeal,
+        sharedIngredientCount: sharedInMeal.length
+      };
+    });
+
+    const avgMacros = {
+      protein: Math.round(meals.reduce((s, m) => s + m.macrosPerServing.protein, 0) / n),
+      carbs: Math.round(meals.reduce((s, m) => s + m.macrosPerServing.carbs, 0) / n),
+      fat: Math.round(meals.reduce((s, m) => s + m.macrosPerServing.fat, 0) / n),
+      calories: Math.round(meals.reduce((s, m) => s + m.macrosPerServing.calories, 0) / n)
+    };
+
+    const avgUtilization = utilCount > 0 ? Math.round(utilSum / utilCount) : 80;
+    const perishableUtilization = perishableCount > 0 ? Math.round(perishableUtilSum / perishableCount) : avgUtilization;
+
+    return {
+      source: 'gemini',
+      modelName,
+      strategyNote: raw.strategyNote || '',
+      usageMetadata: usageMetadata || null,
+      meals,
+      groceryList,
+      summary: {
+        totalGroceryCost,
+        weeklyBudget,
+        budgetRemaining: Math.round((weeklyBudget - totalGroceryCost) * 100) / 100,
+        withinBudget: totalGroceryCost <= weeklyBudget,
+        costPerDinner: Math.round((totalGroceryCost / n) * 100) / 100,
+        sharedIngredientCount,
+        uniqueIngredientCount: groceryList.length,
+        avgUtilization,
+        perishableUtilization,
+        reuseSavings,
+        totalPantryExcludedCost: Math.round(totalPantryExcludedCost * 100) / 100,
+        avgMacros
+      }
+    };
+  }
+
+  /**
+   * Call Gemini API to generate a heuristic, ingredient-reusing dinner plan.
+   */
+  async function generateGeminiPlan(apiKey, modelName, params) {
+    const trimmedKey = (apiKey || '').trim();
+    if (!trimmedKey) {
+      throw new Error('Please enter your Gemini API key to use Gemini AI Mode, or switch to the Built-in Heuristic Engine.');
+    }
+
+    const model = modelName || 'gemini-2.5-flash';
+    const url = `${GEMINI_ENDPOINT}/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(trimmedKey)}`;
+    const prompt = buildPrompt(params);
+
+    const body = {
+      contents: [
+        {
+          role: 'user',
+          parts: [{ text: prompt }]
+        }
+      ],
+      generationConfig: {
+        temperature: 0.75,
+        responseMimeType: 'application/json',
+        responseSchema: PLAN_RESPONSE_SCHEMA
+      }
+    };
+
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+
+    if (!response.ok) {
+      let errMsg = `Gemini API error (${response.status})`;
+      try {
+        const errJson = await response.json();
+        if (errJson && errJson.error && errJson.error.message) {
+          errMsg = errJson.error.message;
+        }
+      } catch (_) {
+        // ignore JSON parse error
+      }
+      throw new Error(errMsg);
+    }
+
+    const data = await response.json();
+    const candidate = data && data.candidates && data.candidates[0];
+    const text = candidate && candidate.content && candidate.content.parts && candidate.content.parts[0] && candidate.content.parts[0].text;
+    if (!text) {
+      throw new Error('Gemini returned an empty response. Please try again.');
+    }
+
+    let parsed;
+    try {
+      parsed = JSON.parse(text);
+    } catch (e) {
+      // Strip accidental code fences if any
+      const cleaned = text.replace(/^```json\s*/i, '').replace(/```\s*$/, '').trim();
+      parsed = JSON.parse(cleaned);
+    }
+
+    return normalizeGeminiPlan(parsed, params, data.usageMetadata, model);
+  }
+
+  /**
+   * Lightweight connectivity check for a user's Gemini API key.
+   */
+  async function testGeminiKey(apiKey, modelName) {
+    const trimmedKey = (apiKey || '').trim();
+    if (!trimmedKey) throw new Error('Enter an API key first.');
+    const model = modelName || 'gemini-2.5-flash';
+    const url = `${GEMINI_ENDPOINT}/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(trimmedKey)}`;
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{ role: 'user', parts: [{ text: 'Reply with the single word OK.' }] }],
+        generationConfig: { maxOutputTokens: 8 }
+      })
+    });
+    if (!response.ok) {
+      let msg = `HTTP ${response.status}`;
+      try {
+        const j = await response.json();
+        if (j && j.error && j.error.message) msg = j.error.message;
+      } catch (_) {}
+      throw new Error(msg);
+    }
+    return true;
+  }
+
+  global.DinnerPlannerGemini = {
+    generateGeminiPlan,
+    testGeminiKey
+  };
+})(window);

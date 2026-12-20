@@ -1,0 +1,9 @@
+{
+  "name": "DinnerCraft — Macro & Budget Dinner Planner",
+  "short_name": "DinnerCraft",
+  "description": "Weekly dinner-only macro meal planner with smart ingredient reuse, cooking instructions, and consolidated grocery list.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#f6f3ec",
+  "theme_color": "#214e35"
+}
