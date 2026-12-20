@@ -80,7 +80,7 @@
     const diet = $('dietSelect').value || 'none';
     const excludedText = ($('excludeInput').value || '').trim();
     const includePantryInBudget = $('includePantryToggle').checked;
-    const geminiModel = $('geminiModelSelect').value || 'gemini-2.5-flash';
+    const geminiModel = $('geminiModelSelect').value || 'gemini-3.5-flash-lite';
     const customPreferences = ($('geminiNotesInput').value || '').trim();
 
     // Map comma-separated excluded text to built-in ingredient IDs
@@ -188,7 +188,16 @@
         if (s.diet) $('dietSelect').value = s.diet;
         if (s.excludeInput != null) $('excludeInput').value = s.excludeInput;
         if (typeof s.includePantryInBudget === 'boolean') $('includePantryToggle').checked = s.includePantryInBudget;
-        if (s.geminiModel) $('geminiModelSelect').value = s.geminiModel;
+        if (s.geminiModel) {
+          const selectEl = $('geminiModelSelect');
+          const hasOpt = Array.from(selectEl.options).some((o) => o.value === s.geminiModel);
+          // Migrate any deprecated saved model (like gemini-2.5-flash) to the current default
+          if (hasOpt) {
+            selectEl.value = s.geminiModel;
+          } else {
+            selectEl.value = 'gemini-3.5-flash-lite';
+          }
+        }
         if (s.geminiNotes != null) $('geminiNotesInput').value = s.geminiNotes;
         if (s.mode === 'gemini' || s.mode === 'heuristic') setMode(s.mode);
       }
@@ -862,13 +871,29 @@
       const status = $('keyStatusMsg');
       status.textContent = 'Testing Gemini key...';
       status.className = 'key-status';
+      const apiKey = $('geminiApiKey').value;
+      const selectEl = $('geminiModelSelect');
       try {
-        await global.DinnerPlannerGemini.testGeminiKey(
-          $('geminiApiKey').value,
-          $('geminiModelSelect').value
-        );
+        // Refresh available models for this key so future deprecations never break the dropdown
+        const liveModels = await global.DinnerPlannerGemini.listAvailableModels(apiKey);
+        if (liveModels && liveModels.length > 0) {
+          const prevVal = selectEl.value;
+          const preferred =
+            liveModels.find((m) => m.id === prevVal) ||
+            liveModels.find((m) => m.id === 'gemini-3.5-flash-lite') ||
+            liveModels.find((m) => /flash-lite/i.test(m.id)) ||
+            liveModels.find((m) => /flash/i.test(m.id)) ||
+            liveModels[0];
+          selectEl.innerHTML = liveModels
+            .map((m) => `<option value="${escapeHtml(m.id)}">${escapeHtml(m.id)}${m.displayName && m.displayName !== m.id ? ` (${escapeHtml(m.displayName)})` : ''}</option>`)
+            .join('');
+          selectEl.value = preferred.id;
+        }
+
+        await global.DinnerPlannerGemini.testGeminiKey(apiKey, selectEl.value);
         persistGeminiKey();
-        status.textContent = 'Key verified! Ready to generate with Gemini.';
+        saveSettings();
+        status.textContent = `Key verified with ${selectEl.value}! Ready to generate.`;
         status.className = 'key-status key-status--ok';
       } catch (err) {
         status.textContent = `Key error: ${err.message || err}`;

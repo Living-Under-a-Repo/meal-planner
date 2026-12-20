@@ -347,7 +347,7 @@ Double-check your math: verify that \`groceryList\` package counts cover the sum
       throw new Error('Please enter your Gemini API key to use Gemini AI Mode, or switch to the Built-in Heuristic Engine.');
     }
 
-    const model = modelName || 'gemini-2.5-flash';
+    const model = modelName || 'gemini-3.5-flash-lite';
     const url = `${GEMINI_ENDPOINT}/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(trimmedKey)}`;
     const prompt = buildPrompt(params);
 
@@ -404,12 +404,43 @@ Double-check your math: verify that \`groceryList\` package counts cover the sum
   }
 
   /**
+   * Fetch active generateContent Gemini models available to this API key.
+   */
+  async function listAvailableModels(apiKey) {
+    const trimmedKey = (apiKey || '').trim();
+    if (!trimmedKey) return [];
+    const url = `${GEMINI_ENDPOINT}?key=${encodeURIComponent(trimmedKey)}&pageSize=100`;
+    const response = await fetch(url);
+    if (!response.ok) return [];
+    const data = await response.json();
+    const models = Array.isArray(data && data.models) ? data.models : [];
+    return models
+      .filter((m) => {
+        const name = (m.name || '').replace(/^models\//, '');
+        const methods = m.supportedGenerationMethods || [];
+        if (!methods.includes('generateContent')) return false;
+        if (!/^gemini-/i.test(name)) return false;
+        if (/(image|tts|audio|live|transcribe|translate|embedding|robotics|computer-use)/i.test(name)) return false;
+        return true;
+      })
+      .map((m) => ({
+        id: (m.name || '').replace(/^models\//, ''),
+        displayName: m.displayName || (m.name || '').replace(/^models\//, '')
+      }))
+      .sort((a, b) => {
+        if (a.id === 'gemini-3.5-flash-lite') return -1;
+        if (b.id === 'gemini-3.5-flash-lite') return 1;
+        return b.id.localeCompare(a.id);
+      });
+  }
+
+  /**
    * Lightweight connectivity check for a user's Gemini API key.
    */
   async function testGeminiKey(apiKey, modelName) {
     const trimmedKey = (apiKey || '').trim();
     if (!trimmedKey) throw new Error('Enter an API key first.');
-    const model = modelName || 'gemini-2.5-flash';
+    const model = modelName || 'gemini-3.5-flash-lite';
     const url = `${GEMINI_ENDPOINT}/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(trimmedKey)}`;
     const response = await fetch(url, {
       method: 'POST',
@@ -432,6 +463,7 @@ Double-check your math: verify that \`groceryList\` package counts cover the sum
 
   global.DinnerPlannerGemini = {
     generateGeminiPlan,
-    testGeminiKey
+    testGeminiKey,
+    listAvailableModels
   };
 })(window);
